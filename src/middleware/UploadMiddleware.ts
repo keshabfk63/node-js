@@ -2,9 +2,10 @@ import multer from "multer";
 import fs from "node:fs";
 
 const uploader = (dir = "/") => {
+  const cleanDir=dir.startsWith("/")?dir:`/${dir}`;
   const myStorage = multer.diskStorage({
     destination(_, __, callback) {
-      const uploadDir = "./public/uploads" + dir;
+      const uploadDir = "./public/uploads" + cleanDir;
       if (!fs.existsSync(uploadDir)) {
         fs.mkdirSync(uploadDir, { recursive: true });
       }

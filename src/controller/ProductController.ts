@@ -127,8 +127,10 @@ class ProductController {
 
   async homeListAllProduct(req: Request, res: Response, next: NextFunction) {
     try {
-      let filter: Record<string, filterType> = {};
-      status: "active";
+      let filter: Record<string, filterType> = {
+      status: "active"
+
+      };
 
       if (req.query.search) {
         filter = {
@@ -156,7 +158,7 @@ class ProductController {
           "image",
           "address",
         ])
-        .sort({ createAt: "desc" })
+        .sort({ createdAt: "desc" })
         .skip(skip)
         .limit(limit);
       const count = await productModel.countDocuments(filter);
