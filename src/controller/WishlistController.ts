@@ -2,7 +2,6 @@ import  { type Request,type Response, type NextFunction } from "express";
 import mongoose from "mongoose";
 import wishlistModel from "../model/wishlist/WishlistModel";
 import productModel from "../model/product/ProductModel";
-console.log(wishlistModel.modelName);
 class WishlistController{
 
     async addToWishlist(req:Request,res:Response,next:NextFunction){
