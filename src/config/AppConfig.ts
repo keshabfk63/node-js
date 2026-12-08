@@ -2,6 +2,12 @@ import { type Request } from "express";
 export const AppConfig = {
   getImageUrl: (req: Request) => `${req.protocol}://${req.get("host")}/assets`,
   jwtSecret: process.env.JWT_SECRET,
+  esewa: {
+    productCode: process.env.ESEWA_PRODUCT_CODE,
+    secretKey: process.env.ESEWA_SECRET_KEY,
+    gatewayUrl: process.env.ESEWA_GATEWAY_URL,
+    statusCheckUrl: process.env.ESEWA_STATUS_CHECK_URL,
+  },
 };
 
 export const dbConfig = {

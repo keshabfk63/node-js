@@ -25,7 +25,7 @@ export const registerSchema = z
       .min(8, "password must be min of 8 characters")
       .max(32, "password cant exceed 32 characters"),
     confirmpassword: z.string().nonempty("Confirm password is required"),
-    img:z.any().optional(),
+    img: z.any().optional(),
   })
   .refine((data) => data.password === data.confirmpassword, {
     message:
@@ -35,7 +35,7 @@ export const registerSchema = z
 
 export const otpVerify = z.object({
   email: z.string().email("Email must be valid"),
-  otp: z  
+  otp: z
     .string()
     .length(6, "otp must be of exactly 6 digits")
     .nonempty()
@@ -74,4 +74,31 @@ export const categoryDto = z.object({
     .string()
     .regex(/^(active|inactive)$/)
     .default("inactive"),
+});
+
+export const orderSchema = z.object({
+  name: z
+    .string()
+    .min(3, "name should  be more than 3 characters")
+    .max(50, "name length can be 50 character long"),
+  email: z.string().trim().email("Email must be valid email"),
+  phone: z
+    .string()
+    .trim()
+    .length(10, "phone number must contain only 10 digits")
+    .regex(/^[0-9]+$/, "phone number must contain only digits."),
+  address: z
+    .string()
+    .trim()
+    .min(3, "address must have 3 characters")
+    .max(50, "address must be within 50 character  length"),
+  city: z
+    .string()
+    .trim()
+    .min(3, "city minimum length is 3")
+    .max(50, "city maximum character is 50"),
+  district: z.string().trim().min(2, "district is required"),
+  paymentMethod: z.enum(["cod", "esewa"], {
+    message: "Invalid payment method",
+  }),
 });
