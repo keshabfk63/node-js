@@ -1,6 +1,12 @@
 import { type Request, type Response, type NextFunction } from "express";
 import cartModel from "../model/cart/CartModel";
 import orderModel from "../model/order/OrderModel";
+import { randomUUID } from "node:crypto";
+import {
+  generateEsewaSignature,
+  verifyEsewaResponseSignature,
+} from "../utilities/Helper";
+import { AppConfig } from "../config/AppConfig";
 
 class OrderController {
   async createOrder(req: Request, res: Response, next: NextFunction) {
@@ -52,6 +58,8 @@ class OrderController {
       const deliveryCharge = 50000;
       const totalAmount = subTotal + deliveryCharge;
 
+      const transaction_Uuid = paymentMethod === "esewa" ? randomUUID() : null;
+
       const order = await orderModel.create({
         user: userId,
         customer: {
@@ -71,14 +79,55 @@ class OrderController {
         paymentMethod,
         paymentStatus: "pending",
         orderStatus: "pending",
+        paymentDetails: {
+          transactionUuid: transaction_Uuid,
+          transactionCode: null,
+          referenceId: null,
+        },
       });
       if (paymentMethod === "cod") {
         cart.items.splice(0, cart.items.length);
         await cart.save();
+        return res.status(201).json({
+          data: order,
+          message: "order created sucessfully",
+          meta: null,
+        });
       }
-      res.status(200).json({
-        data: order,
-        message: "order created sucessfully",
+
+      const amount = (subTotal / 100).toFixed(2);
+      const taxAmount = "0";
+      const serviceCharge = "0";
+      const deliveryAmount = (deliveryCharge / 100).toFixed(2);
+      const totalAmountInRupees = (totalAmount / 100).toFixed(2);
+
+      const signedFieldNames = "total_amount,transaction_uuid,product_code";
+      const signature = generateEsewaSignature(
+        totalAmountInRupees,
+        transaction_Uuid!,
+      );
+      const paymentData = {
+        amount,
+        tax_amount: taxAmount,
+        total_amount: totalAmountInRupees,
+        transaction_uuid: transaction_Uuid!,
+        product_code: AppConfig.esewa.productCode!,
+        product_service_charge: serviceCharge,
+        product_delivery_charge: deliveryAmount,
+        success_url: `${AppConfig.frontendUrl}/payment/esewa/success`,
+        failure_url: `${AppConfig.frontendUrl}/payment/esewa/failure`,
+        signed_field_names: signedFieldNames,
+        signature,
+      };
+      return res.status(201).json({
+        data: {
+          order,
+          payment: {
+            gatewayUrl: AppConfig.esewa.gatewayUrl,
+            formData: paymentData,
+          },
+        },
+        message: "Order created proceed to eSewa payment.",
         meta: null,
       });
     } catch (excpetion) {
@@ -136,6 +185,181 @@ class OrderController {
       res.status(200).json({
         data: order,
         message: "Order cancelled sucessfully",
+        meta: null,
+      });
+    } catch (exception) {
+      next(exception);
+    }
+  }
+  async verifyOrder(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { data } = req.body;
+      if (!data || typeof data !== "string")
+        throw {
+          code: 400,
+          message: "eSewa payment data is missing",
+        };
+      // 1. Decode eSewa Base64 response
+      let callbackData: Record<string, unknown>;
+      try {
+        callbackData = JSON.parse(Buffer.from(data, "base64").toString("utf8"));
+      } catch {
+        throw {
+          code: 400,
+          message: "Invalid eSewa response data",
+        };
+      }
+      // 2. Verify response signature
+      const isValidSignature = verifyEsewaResponseSignature(callbackData);
+
+      if (!isValidSignature)
+        throw {
+          code: 400,
+          message: "Invalid eSewa payment signature",
+        };
+
+      // 3. Check callback status
+      if (callbackData.status !== "COMPLETE")
+        throw {
+          code: 400,
+          message: "eSewa payment is not completed",
+        };
+
+      // 4. Check product code
+      if (callbackData.product_code !== AppConfig.esewa.productCode)
+        throw {
+          code: 400,
+          message: "Invalid eSewa product code",
+        };
+      const transactionUuid = String(callbackData.transaction_uuid);
+
+      // 5. Find order using transaction UUID
+      const order = await orderModel.findOne({
+        "paymentDetails.transactionUuid": transactionUuid,
+        paymentMethod: "esewa",
+      });
+      if (!order)
+        throw {
+          code: 404,
+          message: "Order not found for this transaction",
+        };
+      // 6. Compare callback amount with order amount
+      const expectedAmount = order.totalAmount / 100;
+
+      const callbackAmount = Number(
+        String(callbackData.total_amount).replace(/,/g, ""),
+      );
+      if (
+        !Number.isFinite(callbackAmount) ||
+        Math.abs(callbackAmount - expectedAmount) > 0.001
+      )
+        throw {
+          code: 400,
+          message: "Payment amount does not match the order",
+        };
+      // 7. Prevent duplicate payment processing
+      if (order.paymentStatus === "paid") {
+        return res.status(200).json({
+          data: order,
+          message: "Payment already verified",
+          meta: null,
+        });
+      }
+      if (order.orderStatus === "cancelled") {
+        throw {
+          code: 400,
+          message: "This order has been cancelled",
+        };
+      }
+      // 8. Check eSewa configuration
+      if (!AppConfig.esewa.statusCheckUrl) {
+        throw new Error("eSewa status check URL is missing");
+      }
+
+      // 9. Verify transaction directly with eSewa
+      const statusUrl = new URL(AppConfig.esewa.statusCheckUrl);
+      statusUrl.searchParams.set(
+        "product_code",
+        String(AppConfig.esewa.productCode),
+      );
+
+      statusUrl.searchParams.set("total_amount", expectedAmount.toFixed(2));
+      statusUrl.searchParams.set("transaction_uuid", transactionUuid);
+      const statusResponse = await fetch(statusUrl.toString());
+
+      if (!statusResponse.ok) {
+        throw {
+          code: 502,
+          message: "Unable to verify payment with eSewa",
+        };
+      }
+      const verification = (await statusResponse.json()) as {
+        status?: string;
+        product_code?: string;
+        transaction_uuid?: string;
+        total_amount?: string | number;
+        ref_id?: string;
+      };
+      // 10. Confirm eSewa's actual transaction status
+      const verifiedAmount = Number(
+        String(verification.total_amount).replace(/,/g, ""),
+      );
+
+      if (
+        verification.status !== "COMPLETE" ||
+        verification.product_code !== AppConfig.esewa.productCode ||
+        verification.transaction_uuid !== transactionUuid ||
+        !Number.isFinite(verifiedAmount) ||
+        Math.abs(verifiedAmount - expectedAmount) > 0.001
+      ) {
+        throw {
+          code: 400,
+          message: "eSewa could not confirm this payment",
+        };
+      }
+
+      // 11. Update order payment details
+      order.paymentStatus = "paid";
+
+      if (!order.paymentDetails) {
+        order.paymentDetails = {
+          transactionUuid,
+          transactionCode: null,
+          referenceId: null,
+        };
+      }
+
+      order.paymentDetails.transactionCode = String(
+        callbackData.transaction_code,
+      );
+
+      order.paymentDetails.referenceId = verification.ref_id
+        ? String(verification.ref_id)
+        : null;
+
+      await order.save();
+
+      // 12. Remove purchased products from customer's cart
+      const cart = await cartModel.findOne({
+        user: order.user,
+      });
+
+      if (cart) {
+        const purchasedProductIds = new Set(
+          order.items.map((item) => String(item.product)),
+        );
+        for (let i = cart.items.length - 1; i >= 0; i--) {
+          if (purchasedProductIds.has(String(cart.items[i].product))) {
+            cart.items.splice(i, 1);
+          }
+        }
+
+        await cart.save();
+      }
+
+      return res.status(200).json({
+        data: order,
+        message: "eSewa payment verified successfully",
         meta: null,
       });
     } catch (exception) {

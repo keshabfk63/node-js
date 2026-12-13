@@ -8,6 +8,7 @@ export const AppConfig = {
     gatewayUrl: process.env.ESEWA_GATEWAY_URL,
     statusCheckUrl: process.env.ESEWA_STATUS_CHECK_URL,
   },
+  frontendUrl: process.env.FRONTEND_URL,
 };
 
 export const dbConfig = {

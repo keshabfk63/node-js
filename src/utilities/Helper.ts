@@ -40,3 +40,41 @@ export const generateEsewaSignature = (
     .update(message)
     .digest("base64");
 };
+
+export const verifyEsewaResponseSignature = (
+  responseData: Record<string, unknown>,
+): boolean => {
+  const secretKey = AppConfig.esewa.secretKey;
+  if (!secretKey) throw new Error("eSewa secret key is missing");
+  const signedFieldNames = responseData.signed_field_names;
+  const receivedSignature = responseData.signature;
+  if (
+    typeof signedFieldNames !== "string" ||
+    typeof receivedSignature !== "string"
+  )
+    return false;
+  const fields = signedFieldNames.split(",");
+  const requiredFields = [
+    "transaction_code",
+    "status",
+    "total_amount",
+    "transaction_uuid",
+    "product_code",
+  ];
+  if (!requiredFields.every((field) => fields.includes(field))) return false;
+  if (new Set(fields).size !== fields.length) return false;
+  const message = fields.map((field) => {
+    if (!(field in responseData)) return null;
+    return `${field}=${String(responseData[field])}`;
+  });
+  if (message.some((field) => field === null)) return false;
+  const expectedSignature = crypto
+    .createHmac("sha256", secretKey)
+    .update(message.join(","))
+    .digest();
+  const receivedBuffer = Buffer.from(receivedSignature, "base64");
+  if (expectedSignature.length !== receivedBuffer.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(expectedSignature, receivedBuffer);
+};

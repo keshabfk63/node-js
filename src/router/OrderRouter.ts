@@ -12,7 +12,10 @@ orderRouter.post(
   bodyValidator(orderSchema),
   orderCtrl.createOrder,
 );
+orderRouter.post("/esewa/verify", orderCtrl.verifyOrder);
+
 orderRouter.get("/my-orders", auth(), orderCtrl.getMyorder);
+
 orderRouter.get("/:orderId", auth(), orderCtrl.getOrderById);
 orderRouter.patch("/cancel/:orderId", auth(), orderCtrl.cancelOrder);
 export default orderRouter;
