@@ -14,29 +14,32 @@ import path from "node:path";
 
 const app: Application = express();
 
-const allowedDomain=["http://localhost:3000"];
+const allowedDomain = [
+  "http://localhost:3000",
+  "https://nextproject-snowy.vercel.app",
+];
 
-app.use(cors({
-  optionsSuccessStatus:200,
-  credentials:true,
-  origin:function(origin,cb){
-    if(!origin){
-      return cb(null,true);
-    }
-    if(allowedDomain.includes(origin as string)){
-      return cb(null,true);
-    }else{
-      return cb(new Error("CORS not allowed"))
-    }
-
-  }
-
-}))
+app.use(
+  cors({
+    optionsSuccessStatus: 200,
+    credentials: true,
+    origin: function (origin, cb) {
+      if (!origin) {
+        return cb(null, true);
+      }
+      if (allowedDomain.includes(origin as string)) {
+        return cb(null, true);
+      } else {
+        return cb(new Error("CORS not allowed"));
+      }
+    },
+  }),
+);
 
 app.use(cookieParser());
 app.use(express.json());
 app.use(express.static("public"));
-app.use("/assets",express.static(path.join(process.cwd(),"public/uploads")));
+app.use("/assets", express.static(path.join(process.cwd(), "public/uploads")));
 app.use("/", mainRouter);
 
 //adding 404 route
